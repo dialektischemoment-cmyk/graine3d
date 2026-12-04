@@ -43,7 +43,7 @@
   <div class="row"><button id="pOff" class="pbtn" hidden>Débrancher</button></div>
   <div id="pSet"></div>
   <div id="pStat"></div><div id="pErr"></div>
-  <div style="margin-top:10px;color:#555;font-size:11px">version 6 · 4 décembre</div>
+  <div style="margin-top:10px;color:#555;font-size:11px">version 7 · 4 décembre</div>
 </div>
 <div id="hz"></div>
 <div id="info"><span id="hint">Pose un doigt : le son démarre et la forme naît sous lui. Centre aigu, bord grave (55 Hz).</span><br><span id="fps"></span> <span id="aud"></span></div>
@@ -182,7 +182,7 @@ export const FICHE = {
     { nom: 'Écoute', fonction: 'traduit en image le son du micro, en direct', geste: 'aucun : il écoute' }
   ],
   reglages: [
-    { id: 'sensibilite', nom: 'Sensibilité', min: 0.25, max: 37, defaut: 2, face: 'A' }
+    { id: 'sensibilite', nom: 'Sensibilité', min: 0.25, max: 99, defaut: 2, face: 'A' }
   ],
   retard: 0,
   loi: {
