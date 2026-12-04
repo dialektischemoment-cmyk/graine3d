@@ -43,8 +43,9 @@
   <input id="pFile" type="file" accept="audio/*,.mp3">
   <div class="row"><button id="pOff" class="pbtn" hidden>Débrancher</button></div>
   <div id="pSet"></div>
+  <div id="pClip"></div>
   <div id="pStat"></div><div id="pErr"></div>
-  <div style="margin-top:10px;color:#555;font-size:11px">version 10 · 4 décembre</div>
+  <div style="margin-top:10px;color:#555;font-size:11px">version 11 · 4 décembre</div>
 </div>
 <div id="hz"></div>
 <div id="info"><span id="hint">Pose un doigt : le son démarre et la forme naît sous lui. Centre aigu, bord grave (55 Hz).</span><br><span id="fps"></span> <span id="aud"></span></div>
@@ -753,6 +754,7 @@ export function creer() {
     pSet.innerHTML = '';
     if (plug) settingsFor(plug, plug.cart.FICHE.nom);
     if (outPlug) settingsFor(outPlug, outPlug.cart.FICHE.nom);
+    drawClip();
   }
 
   function say(msg, err) { pStat.textContent = err ? '' : msg; pErr.textContent = err ? msg : ''; }
@@ -779,6 +781,7 @@ export function creer() {
   }
 
   function debrancher() {
+    if (clipRec) clipStop();
     if (plugProc) { try { plugProc.onaudioprocess = null; plugProc.disconnect(); if (plugIn0) { plugIn0.stop(); plugIn0.disconnect(); } if (plugOut) plugOut.disconnect(); plugAna.disconnect(); } catch (e) {} }
     if (micSrc) { try { micSrc.disconnect(); } catch (e) {} }
     if (micStream) { try { micStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
@@ -996,6 +999,85 @@ export function creer() {
   imgG.addEventListener('input', function () { imgGain = parseFloat(imgG.value); imgV.textContent = Math.round(imgGain * 100) / 100; dirty = true; });
 
   // =====================================================================
+  // CLIP — un générateur de clip. Le morceau rejoue depuis le début ; la page enregistre en direct l'image (le canevas, sans boutons) et le son
+  // réellement sorti, puis rend une vidéo. Ça dure aussi longtemps que le morceau. Rien n'est envoyé : la vidéo reste sur l'appareil.
+  // =====================================================================
+  var clipRec = null, clipUrl = null, clipFile = null, clipDest = null, pClip = document.getElementById('pClip'), bPlugsEl = document.getElementById('bPlugs');
+  function mmss(t) { t = Math.max(0, Math.floor(t)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
+  function clipMime() {
+    var c = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'], i;
+    if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+    for (i = 0; i < c.length; i++) if (MediaRecorder.isTypeSupported(c[i])) return c[i];
+    return '';
+  }
+  function drawClip() {
+    pClip.innerHTML = '';
+    if (!plug || plug.cart.FICHE.type !== 'source') { return; }
+    var h = document.createElement('div'); h.style.cssText = 'margin-top:12px;color:#eee'; h.textContent = 'Clip'; pClip.appendChild(h);
+    var row = document.createElement('div'); row.className = 'row';
+    var b = document.createElement('button'); b.className = 'pbtn';
+    if (clipRec) { b.textContent = '■ Arrêter et garder'; b.addEventListener('click', clipStop); }
+    else { b.textContent = '● Générer le clip'; b.addEventListener('click', clipStart); }
+    row.appendChild(b); pClip.appendChild(row);
+    var d = document.createElement('div'); d.id = 'pClipStat'; d.style.cssText = 'margin-top:6px;color:#9cf';
+    d.textContent = clipRec ? 'Enregistrement en cours…' : 'Le morceau rejoue depuis le début, en direct, avec l\'image et le son : compte la durée du morceau (' + mmss(plug.dur) + ').';
+    pClip.appendChild(d);
+    if (clipUrl && !clipRec) {
+      var v = document.createElement('video'); v.src = clipUrl; v.controls = true; v.setAttribute('playsinline', ''); v.style.cssText = 'width:100%;max-height:240px;margin-top:8px;border-radius:10px;background:#000';
+      pClip.appendChild(v);
+      var r2 = document.createElement('div'); r2.className = 'row';
+      var a = document.createElement('a'); a.className = 'pbtn'; a.href = clipUrl; a.download = clipFile.name; a.textContent = 'Télécharger (' + (clipFile.size / 1048576).toFixed(1) + ' Mo)'; a.style.textDecoration = 'none'; r2.appendChild(a);
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [clipFile] })) {
+          var sh = document.createElement('button'); sh.className = 'pbtn'; sh.textContent = 'Partager / enregistrer';
+          sh.addEventListener('click', function () { try { navigator.share({ files: [clipFile], title: 'Clip Paley' }); } catch (e) {} });
+          r2.appendChild(sh);
+        }
+      } catch (e) {}
+      pClip.appendChild(r2);
+    }
+  }
+  function clipStart() {
+    if (!plug || !renderer || clipRec || plug.cart.FICHE.type !== 'source') return;
+    var cv = renderer.domElement, mime = clipMime(), mr, vs, ms;
+    if (!cv.captureStream || !window.MediaRecorder || !ctx.createMediaStreamDestination) { say("Ce navigateur ne sait pas enregistrer un clip (pas de MediaRecorder).", true); return; }
+    try {
+      clipDest = ctx.createMediaStreamDestination(); comp.connect(clipDest);     // le son réellement sorti, prise à côté
+      vs = cv.captureStream(30);
+      ms = new MediaStream(vs.getVideoTracks().concat(clipDest.stream.getAudioTracks()));
+      mr = new MediaRecorder(ms, mime ? { mimeType: mime, videoBitsPerSecond: 5000000, audioBitsPerSecond: 160000 } : undefined);
+    } catch (e) { try { if (clipDest) comp.disconnect(clipDest); } catch (x) {} clipDest = null; say('Enregistrement impossible : ' + e.message, true); return; }
+    var chunks = [], save = { mode: plug.reglages.mode, lecture: plug.reglages.lecture };
+    mr.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    mr.onstop = function () {
+      try { comp.disconnect(clipDest); } catch (x) {} clipDest = null;
+      if (plug) { plug.reglages.mode = save.mode; plug.reglages.lecture = save.lecture; }
+      var type = (mr.mimeType || mime || 'video/webm').split(';')[0], ext = type.indexOf('mp4') >= 0 ? 'mp4' : 'webm';
+      if (clipUrl) { try { URL.revokeObjectURL(clipUrl); } catch (x) {} }
+      var blob = new Blob(chunks, { type: type });
+      try { clipFile = new File([blob], 'clip-paley.' + ext, { type: type }); } catch (x) { clipFile = blob; clipFile.name = 'clip-paley.' + ext; }
+      clipUrl = URL.createObjectURL(clipFile);
+      clipRec = null; bPlugsEl.textContent = 'Plugs'; dirty = true;
+      say('Clip prêt (' + ext + ', ' + (clipFile.size / 1048576).toFixed(1) + ' Mo). Télécharge-le ou partage-le.');
+      drawSettings();
+    };
+    mr.onerror = function (ev) { say('Enregistrement interrompu : ' + (ev.error && ev.error.message || 'erreur'), true); };
+    plug.reglages.mode = 0; plug.reglages.lecture = 1; plug.reglages.debut += 1;   // le morceau seul, depuis le début
+    clipRec = { mr: mr, t0: performance.now(), dur: plug.dur };
+    mr.start(500);
+    drawSettings();
+  }
+  function clipStop() { if (clipRec && clipRec.mr.state !== 'inactive') { try { clipRec.mr.stop(); } catch (e) { clipRec = null; } } }
+  var clipSec = -1;
+  function clipTick(now) {
+    if (!clipRec) return;
+    dirty = true;                                                   // on dessine à chaque image pendant l'enregistrement
+    var t = (performance.now() - clipRec.t0) / 1000, sec = Math.floor(t);
+    if (sec !== clipSec) { clipSec = sec; bPlugsEl.textContent = '● ' + mmss(t); var st = document.getElementById('pClipStat'); if (st) st.textContent = 'Enregistrement : ' + mmss(t) + ' / ' + mmss(clipRec.dur); }
+    if (t >= clipRec.dur + 0.4 || !plug) clipStop();
+  }
+
+  // =====================================================================
   // BOUCLE : rien ne bouge sans son. Pas de son mesuré -> pas d'image qui change.
   // =====================================================================
   var hzEl = document.getElementById('hz'), fpsEl = document.getElementById('fps'), audEl = document.getElementById('aud'), lastAud = '';
@@ -1051,6 +1133,7 @@ export function creer() {
     }
 
     sortieTick(now);
+    clipTick(now);
     var aud = 'son : ' + (ctx ? ctx.state : 'pas encore démarré') + (silentEl && !silentEl.paused ? ' · session lecteur' : '');
     if (aud !== lastAud) { audEl.textContent = aud; lastAud = aud; }
     var txt = '';
