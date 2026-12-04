@@ -43,7 +43,7 @@
   <div class="row"><button id="pOff" class="pbtn" hidden>Débrancher</button></div>
   <div id="pSet"></div>
   <div id="pStat"></div><div id="pErr"></div>
-  <div style="margin-top:10px;color:#555;font-size:11px">version 8 · 4 décembre</div>
+  <div style="margin-top:10px;color:#555;font-size:11px">version 9 · 4 décembre</div>
 </div>
 <div id="hz"></div>
 <div id="info"><span id="hint">Pose un doigt : le son démarre et la forme naît sous lui. Centre aigu, bord grave (55 Hz).</span><br><span id="fps"></span> <span id="aud"></span></div>
@@ -208,6 +208,60 @@ export function creer() {
         sortie[b].hz = analyse.pic[b];
       }
       return 3;
+    }
+  };
+}
+</script>
+<script type="text/plain" id="cart-vibration">
+// Cartouche « Vibration » : le téléphone suit l'image. Type « sortie » (v1.1, proposé).
+// Elle ne touche pas au son : elle reçoit la force de l'image (donc du son réellement sorti) et répond par un ordre de pulsation.
+// C'est l'hôte qui fait vibrer (permission « vibration »). Elle peut se brancher EN PLUS d'une source ou d'une entrée.
+
+const SEUIL = 0.02;        // posé : sous cette force, l'image ne bouge pas, rien ne vibre
+const FORT = 0.2;          // posé : force à partir de laquelle la pulsation est maximale
+const INTERVALLE = [250, 60]; // posé : ms entre deux pulsations, de faible à fort
+const DUREE = [10, 50];       // posé : ms d'une pulsation, de faible à fort
+
+export const FICHE = {
+  format: 'paley-plugin/1.1',
+  id: 'paley.vibration',
+  nom: 'Vibration',
+  version: '1.0.0',
+  auteur: 'Paley',
+  type: 'sortie',
+  permissions: ['vibration'],
+  objet: {
+    forme: "le téléphone : il pulse comme l'image",
+    naissance: "la cadence et la durée des pulsations viennent de la force de l'image, donc du son réel",
+    dessin: false
+  },
+  faces: [
+    { nom: 'Pulsation', fonction: "fait vibrer le téléphone au rythme de l'image", geste: 'aucun : il suit' }
+  ],
+  reglages: [
+    { id: 'intensite', nom: 'Intensité', min: 0.1, max: 3, defaut: 1, face: 'A' },
+    { id: 'cadence',   nom: 'Cadence',   min: 0.25, max: 4, defaut: 1, face: 'A' }
+  ],
+  retard: 0,
+  loi: {
+    ne: ["la vibration suit la force de l'image, donc du son réellement sorti ; rien ne vibre sans image qui bouge"],
+    pose: ['seuil 0,02', 'force maximale à 0,2', 'cadence de 250 à 60 ms', 'durée de 10 à 50 ms']
+  }
+};
+export const ID = FICHE.id;
+export const VERSION = FICHE.version;
+
+export function creer() {
+  return {
+    preparer(sampleRate, tailleMax, ressources) {},
+    // image : { niveau (force de l'image, 0 et plus), niveaux[] } ; ordre est rempli : { pulse, duree, intervalle }
+    sortie(image, ordre, reglages) {
+      const m = image.niveau * reglages.intensite;
+      if (!(m >= SEUIL)) { ordre.pulse = false; return; }
+      const n = Math.min(1, m / FORT);
+      ordre.pulse = true;
+      ordre.duree = DUREE[0] + (DUREE[1] - DUREE[0]) * n;
+      ordre.intervalle = (INTERVALLE[0] + (INTERVALLE[1] - INTERVALLE[0]) * n) / reglages.cadence;
     }
   };
 }
@@ -597,8 +651,8 @@ export function creer() {
     { lo: 2500, hi: 12000, gain: 0.75 }
   ];
   var PAQUET = 128;                   // taille du paquet du format
-  var PLUG_TXT = [document.getElementById('cart-lecteur').textContent, document.getElementById('cart-micro').textContent];
-  var plug = null, plugAct = false, plugProc = null, plugAna = null, plugOut = null, plugBins = null, plugIn0 = null, micStream = null, micSrc = null;
+  var PLUG_TXT = [document.getElementById('cart-lecteur').textContent, document.getElementById('cart-micro').textContent, document.getElementById('cart-vibration').textContent];
+  var outPlug = null, plug = null, plugAct = false, plugProc = null, plugAna = null, plugOut = null, plugBins = null, plugIn0 = null, micStream = null, micSrc = null;
   var plugRecs = [], bassAvg = 0, lastBeat = 0, scratch = new Float32Array(PAQUET), fingers = [];
   var pCards = document.getElementById('pCards'), pSet = document.getElementById('pSet'), pStat = document.getElementById('pStat'),
       pErr = document.getElementById('pErr'), pPanel = document.getElementById('plugs'), pOff = document.getElementById('pOff'),
@@ -624,7 +678,7 @@ export function creer() {
     var f = c.FICHE, i, r, err = [];
     if (!f || typeof f.format !== 'string' || f.format.indexOf('paley-plugin/1') !== 0) err.push('format inconnu');
     if (c.ID !== f.id || c.VERSION !== f.version) err.push('ID ou VERSION différents de la fiche');
-    if (f.type !== 'source' && f.type !== 'effet' && f.type !== 'entree') err.push('type inconnu');
+    if (f.type !== 'source' && f.type !== 'effet' && f.type !== 'entree' && f.type !== 'sortie') err.push('type inconnu');
     if (typeof c.creer !== 'function') err.push('pas de creer()');
     for (i = 0; f.reglages && i < f.reglages.length; i++) {
       r = f.reglages[i];
@@ -645,13 +699,18 @@ export function creer() {
       var card = document.createElement('div'); card.className = 'pcard';
       var b = document.createElement('b'), d = document.createElement('div'), f = c.FICHE;
       if (c.err.length) { b.textContent = 'Cartouche refusée'; d.textContent = c.err.join(' · '); card.appendChild(b); card.appendChild(d); pCards.appendChild(card); return; }
-      var on = plug && plug.cart === c;
+      var on = (plug && plug.cart === c) || (outPlug && outPlug.cart === c);
       b.textContent = f.nom + ' · v' + f.version + (on ? '   ● branché' : '');
       d.textContent = f.type + ' · demande : ' + (f.permissions || []).join(', ') + ' · ' + f.faces[0].geste;
       var l = document.createElement('div'); l.style.color = '#888'; l.style.marginTop = '4px';
       l.textContent = 'La loi dit : ' + f.loi.ne.join(' ; ') + '. Posé : ' + f.loi.pose.join(' ; ') + '.';
       card.appendChild(b); card.appendChild(d); card.appendChild(l);
-      if (!plug) {
+      if (f.type === 'sortie') {                // une sortie se branche en plus de la source ou de l'entrée
+        var rowS = document.createElement('div'); rowS.className = 'row';
+        var btS = document.createElement('button'); btS.className = 'pbtn'; btS.textContent = outPlug && outPlug.cart === c ? 'Débrancher' : 'Brancher';
+        btS.addEventListener('click', function () { basculerSortie(c); });
+        rowS.appendChild(btS); card.appendChild(rowS);
+      } else if (!plug) {
         var row = document.createElement('div'); row.className = 'row';
         if (f.permissions && f.permissions.indexOf('fichier-audio') >= 0) {
           var lab = document.createElement('label'); lab.className = 'pbtn'; lab.setAttribute('for', 'pFile'); lab.textContent = 'Brancher (choisir un fichier)'; row.appendChild(lab);
@@ -664,29 +723,33 @@ export function creer() {
     });
   }
 
-  function drawSettings() {
-    pSet.innerHTML = '';
-    if (!plug) return;
-    var rs = plug.cart.FICHE.reglages, i;
+  function settingsFor(p, titre) {
+    var rs = p.cart.FICHE.reglages, i;
+    var h = document.createElement('div'); h.style.cssText = 'margin-top:10px;color:#eee'; h.textContent = titre; pSet.appendChild(h);
     for (i = 0; i < rs.length; i++) (function (r) {
       var row = document.createElement('div'); row.className = 'row';
       var l = document.createElement('span'); l.className = 'l'; l.textContent = r.nom + ' (' + r.face + ')';
       var v = document.createElement('span'); v.className = 'v';
-      var show = function () { v.textContent = r.valeurs ? r.valeurs[Math.round(plug.reglages[r.id])] : (r.max - r.min > 1000 ? Math.round(plug.reglages[r.id]) : Math.round(plug.reglages[r.id] * 100) / 100); };
+      var show = function () { v.textContent = r.valeurs ? r.valeurs[Math.round(p.reglages[r.id])] : (r.max - r.min > 1000 ? Math.round(p.reglages[r.id]) : Math.round(p.reglages[r.id] * 100) / 100); };
       row.appendChild(l);
       if (r.max - r.min > 1000) {          // un compteur : chaque pas est un ordre
         var bt = document.createElement('button'); bt.className = 'pbtn'; bt.textContent = '↺'; bt.style.flex = '1';
-        bt.addEventListener('click', function () { plug.reglages[r.id] += 1; show(); });
+        bt.addEventListener('click', function () { p.reglages[r.id] += 1; show(); });
         row.appendChild(bt);
       } else {
         var s = document.createElement('input'); s.type = 'range';
-        s.min = r.min; s.max = r.max; s.step = r.valeurs ? 1 : (r.max - r.min) / 100; s.value = plug.reglages[r.id];
-        s.addEventListener('input', function () { plug.reglages[r.id] = parseFloat(s.value); show(); });
+        s.min = r.min; s.max = r.max; s.step = r.valeurs ? 1 : (r.max - r.min) / 100; s.value = p.reglages[r.id];
+        s.addEventListener('input', function () { p.reglages[r.id] = parseFloat(s.value); show(); });
         row.appendChild(s);
       }
       row.appendChild(v); show();
       pSet.appendChild(row);
     })(rs[i]);
+  }
+  function drawSettings() {
+    pSet.innerHTML = '';
+    if (plug) settingsFor(plug, plug.cart.FICHE.nom);
+    if (outPlug) settingsFor(outPlug, outPlug.cart.FICHE.nom);
   }
 
   function say(msg, err) { pStat.textContent = err ? '' : msg; pErr.textContent = err ? msg : ''; }
@@ -886,38 +949,44 @@ export function creer() {
   drawCards();
 
   // =====================================================================
-  // VIBRATION — le téléphone suit l'image. La force des formes (donc le son réellement sorti) règle la cadence et la durée des pulsations.
+  // SORTIE — une cartouche de type « sortie » reçoit la force de l'image et répond par un ordre ; l'hôte l'exécute (permission « vibration »).
   // Android : navigator.vibrate. iPhone : pas d'API de vibration dans Safari ; l'astuce « interrupteur » (iOS 17.4 et plus) donne de petits tics, sans garantie.
-  // Posé : cadence de 250 ms (faible) à 60 ms (fort), durée de 10 à 50 ms. Rien ne vibre sans image qui bouge.
   // =====================================================================
-  var vibOn = false, vibLast = 0, vibMode = '', vibLabel = null;
+  var hapMode = '', hapLabel = null, hapLast = 0, imageSortie = { niveau: 0, niveaux: [] }, ordreSortie = { pulse: false, duree: 0, intervalle: 250 };
   var bVib = document.getElementById('bVib');
-  function vibInit() {
-    if (vibMode) return;
-    if (navigator.vibrate) { vibMode = 'vibrate'; return; }
+  function hapInit() {
+    if (hapMode) return;
+    if (navigator.vibrate) { hapMode = 'vibrate'; return; }
     try {
-      vibLabel = document.createElement('label'); vibLabel.style.cssText = 'position:fixed;left:-200px;top:0;width:40px;height:40px;opacity:0.02;pointer-events:none';
-      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('switch', ''); vibLabel.appendChild(cb);
-      document.body.appendChild(vibLabel); vibMode = 'switch';
-    } catch (e) { vibMode = 'aucun'; }
+      hapLabel = document.createElement('label'); hapLabel.style.cssText = 'position:fixed;left:-200px;top:0;width:40px;height:40px;opacity:0.02;pointer-events:none';
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('switch', ''); hapLabel.appendChild(cb);
+      document.body.appendChild(hapLabel); hapMode = 'switch';
+    } catch (e) { hapMode = 'aucun'; }
   }
-  function vibTick(now) {
-    if (!vibOn || vibMode === 'aucun') return;
-    var m = 0, i, r;
-    for (i = 0; i < shapes.length; i++) { r = shapes[i]; if (r.group && r.group.visible && !r.dead && r.level > m) m = r.level; }
-    if (m < 0.02) return;                                   // pas d'image qui bouge, pas de vibration
-    var n = Math.min(1, m / 0.2), gap = 250 - 190 * n;
-    if (now - vibLast < gap) return;
-    vibLast = now;
-    try { if (vibMode === 'vibrate') navigator.vibrate(Math.round(10 + 40 * n)); else if (vibLabel) vibLabel.click(); } catch (e) {}
+  function pulse(ms) { try { if (hapMode === 'vibrate') navigator.vibrate(Math.round(ms)); else if (hapLabel) hapLabel.click(); } catch (e) {} }
+
+  function basculerSortie(c) {
+    var i;
+    if (outPlug) { outPlug = null; bVib.className = ''; bVib.textContent = 'Vibration'; drawCards(); drawSettings(); return; }
+    hapInit();
+    var inst = c.creer(), reglages = {}, rs = c.FICHE.reglages;
+    for (i = 0; i < rs.length; i++) reglages[rs[i].id] = rs[i].defaut;
+    try { inst.preparer(ctx ? ctx.sampleRate : 44100, PAQUET, { vibration: { mode: hapMode } }); } catch (e) { say('La cartouche refuse : ' + e.message, true); return; }
+    outPlug = { cart: c, inst: inst, reglages: reglages, broken: false };
+    bVib.className = 'on'; bVib.textContent = hapMode === 'switch' ? 'Vibration (iPhone : essai)' : 'Vibration';
+    pulse(30);                                              // un tic pour confirmer
+    drawCards(); drawSettings();
   }
-  bVib.addEventListener('click', function () {
-    vibOn = !vibOn; vibInit();
-    bVib.className = vibOn ? 'on' : '';
-    bVib.textContent = vibOn ? (vibMode === 'switch' ? 'Vibration (iPhone : essai)' : 'Vibration') : 'Vibration';
-    if (vibOn && vibMode === 'vibrate') { try { navigator.vibrate(30); } catch (e) {} }   // un tic pour confirmer
-    else if (vibOn && vibLabel) { try { vibLabel.click(); } catch (e) {} }
-  });
+  // À chaque image : la force de l'image va à la cartouche, l'ordre revient, l'hôte fait vibrer.
+  function sortieTick(now) {
+    if (!outPlug || outPlug.broken || hapMode === 'aucun') return;
+    var m = 0, i, r, n = 0;
+    for (i = 0; i < shapes.length; i++) { r = shapes[i]; if (r.group && r.group.visible && !r.dead) { imageSortie.niveaux[n++] = r.level; if (r.level > m) m = r.level; } }
+    imageSortie.niveaux.length = n; imageSortie.niveau = m;
+    try { outPlug.inst.sortie(imageSortie, ordreSortie, outPlug.reglages); } catch (e) { outPlug.broken = true; say('La cartouche Vibration a planté : ' + e.message, true); return; }
+    if (ordreSortie.pulse && now - hapLast >= ordreSortie.intervalle) { hapLast = now; pulse(ordreSortie.duree); }
+  }
+  bVib.addEventListener('click', function () { basculerSortie(CARTS[2]); });
 
   // =====================================================================
   // BOUCLE : rien ne bouge sans son. Pas de son mesuré -> pas d'image qui change.
@@ -972,7 +1041,7 @@ export function creer() {
       s.mesh.material.opacity = (1 - p) * 0.8;
     }
 
-    vibTick(now);
+    sortieTick(now);
     var aud = 'son : ' + (ctx ? ctx.state : 'pas encore démarré') + (silentEl && !silentEl.paused ? ' · session lecteur' : '');
     if (aud !== lastAud) { audEl.textContent = aud; lastAud = aud; }
     var txt = '';
