@@ -3303,6 +3303,9 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     var i, rec, k, s, active = false, gate = 1, pre, post, norm, raw;
 
     plugAnalyse(dt, now);
+    // cercle et point : seulement hors de la vue « son seul » (lecteur, micro, reprise)
+    var sonSeul = !!(plug && plug.cart && ['source', 'entree', 'effet'].indexOf(plug.cart.FICHE.type) >= 0);
+    if (ringO && dotO && ringO.visible === sonSeul) { ringO.visible = !sonSeul; dotO.visible = !sonSeul; dirty = true; }
     if (ctx && shapes.length) {
       pre = rmsOf(anaPre);
       if (pre > 0.004) { post = rmsOf(anaPost); gate = Math.min(1.2, post / pre); } // ce que la chaîne laisse passer
