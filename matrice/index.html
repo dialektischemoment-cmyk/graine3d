@@ -716,6 +716,7 @@ export function creer() {
     if (micSrc) { try { micSrc.disconnect(); } catch (e) {} }
     if (micStream) { try { micStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
     micSrc = null; micStream = null;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (x) {}
     var i, sh; for (sh = 0; sh < shapes.length; sh++) if (shapes[sh].shared) { shapes[sh].dead = true; shapes[sh].released = true; }
     for (i = 0; i < plugRecs.length; i++) { plugRecs[i].musicRaw = 0; plugRecs[i].released = true; }
     plugRecs = []; plugProc = null; plugIn0 = null; plugOut = null; plugAna = null; plug = null; plugAct = false; dirty = true;
@@ -775,22 +776,33 @@ export function creer() {
     unlock();                                                         // geste du joueur : on ouvre le son d'abord (rien à autoriser)
     if (!md || !md.getUserMedia) { say("Ce navigateur ne donne pas le micro à une page (il faut une page en https).", true); return; }
     say('Demande du micro… (réponds « Autoriser » dans la fenêtre du navigateur)');
-    md.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then(function (stream) {
-      if (plug) debrancher();
-      micStream = stream; micSrc = ctx.createMediaStreamSource(stream);
-      if (demarrer(CARTS[1], { micro: { flux: true } }, micSrc, 'micro', 0)) say("Micro branché : la musique du moment dessine les formes. Rien n'est enregistré, rien n'est envoyé, rien ne sort des haut-parleurs.");
-    }, function (e) {
+    // iOS : une session « lecture seule » interdit la capture. On la passe en lecture + enregistrement le temps du micro.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (x) {}
+    var echec = function (e) {
+      try { if (navigator.audioSession && !micStream) navigator.audioSession.type = 'playback'; } catch (x) {}
       var cadre = (window.self !== window.top), pol = '?', nom = e && e.name ? e.name : 'erreur';
       try { var P = document.permissionsPolicy || document.featurePolicy; if (P && P.allowsFeature) pol = P.allowsFeature('microphone') ? 'oui' : 'non'; } catch (x) {}
       var msg;
       if (cadre && pol === 'non') msg = "L'aperçu interdit le micro (c'est la plateforme, pas la page). Ouvre la page seule dans le navigateur.";
-      else if (nom === 'NotAllowedError' || nom === 'SecurityError') msg = "Le micro a été refusé une fois : le navigateur s'en souvient. Une seule fois à défaire : aA (barre d'adresse) > Réglages du site web > Micro > Autoriser. Puis touche Réessayer.";
+      else if (nom === 'NotAllowedError' || nom === 'SecurityError') msg = "Le micro a été refusé : le navigateur s'en souvient. aA (barre d'adresse) > Réglages du site web > Micro > Autoriser. Puis touche Réessayer.";
       else if (nom === 'NotFoundError') msg = "Aucun micro trouvé.";
-      else msg = "Micro impossible (" + nom + ").";
+      else if (nom === 'NotReadableError' || nom === 'AbortError') msg = "Le micro est pris par une autre application ou un autre onglet (" + nom + "). Ferme-les, puis touche Réessayer.";
+      else msg = "Micro impossible (" + nom + (e && e.message ? ' : ' + e.message : '') + ").";
       say(msg, true);
       var rt = document.createElement('button'); rt.className = 'pbtn'; rt.style.marginTop = '8px'; rt.textContent = 'Réessayer';
       rt.addEventListener('click', function () { rt.parentNode && rt.parentNode.removeChild(rt); brancherMicro(); });
       pErr.appendChild(rt);
+    };
+    var succes = function (stream) {
+      if (plug) debrancher();
+      micStream = stream; micSrc = ctx.createMediaStreamSource(stream);
+      if (ctx.state === 'suspended' && ctx.resume) { try { ctx.resume(); } catch (x) {} }
+      if (demarrer(CARTS[1], { micro: { flux: true } }, micSrc, 'micro', 0)) say("Micro branché : la musique du moment dessine les formes. Rien n'est enregistré, rien n'est envoyé, rien ne sort des haut-parleurs.");
+    };
+    md.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then(succes, function (e) {
+      var n = e && e.name;
+      if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'NotFoundError') { echec(e); return; }
+      md.getUserMedia({ audio: true }).then(succes, echec);   // second essai, réglages par défaut
     });
   }
 
