@@ -34,7 +34,7 @@
 <div id="bar">
   <button id="bSat">Saturation</button>
   <button id="bLp">Filtre</button>
-  <button id="bPlugs">Plugs</button>
+  <button id="bPlugs">Plugs</button><button id="bVib">Vibration</button>
 </div>
 <div id="plugs" hidden>
   <div>Une prise, des cartouches. La cartouche ne touche jamais un fichier : la page le choisit et le décode, puis le lui donne (permission « fichier-audio »). Rien n'est envoyé.</div>
@@ -43,7 +43,7 @@
   <div class="row"><button id="pOff" class="pbtn" hidden>Débrancher</button></div>
   <div id="pSet"></div>
   <div id="pStat"></div><div id="pErr"></div>
-  <div style="margin-top:10px;color:#555;font-size:11px">version 7 · 4 décembre</div>
+  <div style="margin-top:10px;color:#555;font-size:11px">version 8 · 4 décembre</div>
 </div>
 <div id="hz"></div>
 <div id="info"><span id="hint">Pose un doigt : le son démarre et la forme naît sous lui. Centre aigu, bord grave (55 Hz).</span><br><span id="fps"></span> <span id="aud"></span></div>
@@ -886,6 +886,40 @@ export function creer() {
   drawCards();
 
   // =====================================================================
+  // VIBRATION — le téléphone suit l'image. La force des formes (donc le son réellement sorti) règle la cadence et la durée des pulsations.
+  // Android : navigator.vibrate. iPhone : pas d'API de vibration dans Safari ; l'astuce « interrupteur » (iOS 17.4 et plus) donne de petits tics, sans garantie.
+  // Posé : cadence de 250 ms (faible) à 60 ms (fort), durée de 10 à 50 ms. Rien ne vibre sans image qui bouge.
+  // =====================================================================
+  var vibOn = false, vibLast = 0, vibMode = '', vibLabel = null;
+  var bVib = document.getElementById('bVib');
+  function vibInit() {
+    if (vibMode) return;
+    if (navigator.vibrate) { vibMode = 'vibrate'; return; }
+    try {
+      vibLabel = document.createElement('label'); vibLabel.style.cssText = 'position:fixed;left:-200px;top:0;width:40px;height:40px;opacity:0.02;pointer-events:none';
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('switch', ''); vibLabel.appendChild(cb);
+      document.body.appendChild(vibLabel); vibMode = 'switch';
+    } catch (e) { vibMode = 'aucun'; }
+  }
+  function vibTick(now) {
+    if (!vibOn || vibMode === 'aucun') return;
+    var m = 0, i, r;
+    for (i = 0; i < shapes.length; i++) { r = shapes[i]; if (r.group && r.group.visible && !r.dead && r.level > m) m = r.level; }
+    if (m < 0.02) return;                                   // pas d'image qui bouge, pas de vibration
+    var n = Math.min(1, m / 0.2), gap = 250 - 190 * n;
+    if (now - vibLast < gap) return;
+    vibLast = now;
+    try { if (vibMode === 'vibrate') navigator.vibrate(Math.round(10 + 40 * n)); else if (vibLabel) vibLabel.click(); } catch (e) {}
+  }
+  bVib.addEventListener('click', function () {
+    vibOn = !vibOn; vibInit();
+    bVib.className = vibOn ? 'on' : '';
+    bVib.textContent = vibOn ? (vibMode === 'switch' ? 'Vibration (iPhone : essai)' : 'Vibration') : 'Vibration';
+    if (vibOn && vibMode === 'vibrate') { try { navigator.vibrate(30); } catch (e) {} }   // un tic pour confirmer
+    else if (vibOn && vibLabel) { try { vibLabel.click(); } catch (e) {} }
+  });
+
+  // =====================================================================
   // BOUCLE : rien ne bouge sans son. Pas de son mesuré -> pas d'image qui change.
   // =====================================================================
   var hzEl = document.getElementById('hz'), fpsEl = document.getElementById('fps'), audEl = document.getElementById('aud'), lastAud = '';
@@ -938,6 +972,7 @@ export function creer() {
       s.mesh.material.opacity = (1 - p) * 0.8;
     }
 
+    vibTick(now);
     var aud = 'son : ' + (ctx ? ctx.state : 'pas encore démarré') + (silentEl && !silentEl.paused ? ' · session lecteur' : '');
     if (aud !== lastAud) { audEl.textContent = aud; lastAud = aud; }
     var txt = '';
