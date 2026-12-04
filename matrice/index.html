@@ -772,14 +772,9 @@ export function creer() {
   // tout de suite, au geste du joueur, et guider d'un mot si la réponse a été « refuser » une fois.
   function brancherMicro() {
     var md = navigator.mediaDevices;
-    if (!ensure()) { say("Pas d'audio disponible ici.", true); return; }
-    unlock();                                                         // geste du joueur : on ouvre le son d'abord (rien à autoriser)
     if (!md || !md.getUserMedia) { say("Ce navigateur ne donne pas le micro à une page (il faut une page en https).", true); return; }
     say('Demande du micro… (réponds « Autoriser » dans la fenêtre du navigateur)');
-    // iOS : une session « lecture seule » interdit la capture. On la passe en lecture + enregistrement le temps du micro.
-    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (x) {}
     var echec = function (e) {
-      try { if (navigator.audioSession && !micStream) navigator.audioSession.type = 'playback'; } catch (x) {}
       var cadre = (window.self !== window.top), pol = '?', nom = e && e.name ? e.name : 'erreur';
       try { var P = document.permissionsPolicy || document.featurePolicy; if (P && P.allowsFeature) pol = P.allowsFeature('microphone') ? 'oui' : 'non'; } catch (x) {}
       var msg;
@@ -787,22 +782,30 @@ export function creer() {
       else if (nom === 'NotAllowedError' || nom === 'SecurityError') msg = "Le micro a été refusé : le navigateur s'en souvient. aA (barre d'adresse) > Réglages du site web > Micro > Autoriser. Puis touche Réessayer.";
       else if (nom === 'NotFoundError') msg = "Aucun micro trouvé.";
       else if (nom === 'NotReadableError' || nom === 'AbortError') msg = "Le micro est pris par une autre application ou un autre onglet (" + nom + "). Ferme-les, puis touche Réessayer.";
-      else msg = "Micro impossible (" + nom + (e && e.message ? ' : ' + e.message : '') + ").";
+      else msg = "Micro impossible (" + nom + (e && e.message ? ' : ' + e.message : '') + "). Touche Réessayer ; si ça revient, recharge la page avant de brancher le micro.";
       say(msg, true);
       var rt = document.createElement('button'); rt.className = 'pbtn'; rt.style.marginTop = '8px'; rt.textContent = 'Réessayer';
       rt.addEventListener('click', function () { rt.parentNode && rt.parentNode.removeChild(rt); brancherMicro(); });
       pErr.appendChild(rt);
     };
     var succes = function (stream) {
-      if (plug) debrancher();
-      micStream = stream; micSrc = ctx.createMediaStreamSource(stream);
+      micStream = stream;
+      try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (x) {}  // iOS : lecture + enregistrement le temps du micro
+      if (!ensure()) { say("Pas d'audio disponible ici.", true); return; }
+      unlock();
+      if (plug) { var keep = micStream; micStream = null; debrancher(); micStream = keep; }
+      micSrc = ctx.createMediaStreamSource(stream);
       if (ctx.state === 'suspended' && ctx.resume) { try { ctx.resume(); } catch (x) {} }
       if (demarrer(CARTS[1], { micro: { flux: true } }, micSrc, 'micro', 0)) say("Micro branché : la musique du moment dessine les formes. Rien n'est enregistré, rien n'est envoyé, rien ne sort des haut-parleurs.");
     };
-    md.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then(succes, function (e) {
+    // Le micro d'abord, avant d'ouvrir le son de la page : Safari refuse (InvalidStateError) une capture demandée par-dessus une session de lecture déjà active.
+    md.getUserMedia({ audio: true }).then(succes, function (e) {
       var n = e && e.name;
       if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'NotFoundError') { echec(e); return; }
-      md.getUserMedia({ audio: true }).then(succes, echec);   // second essai, réglages par défaut
+      // second essai : on libère la session de lecture (lecteur silencieux, session « playback ») puis on redemande
+      try { if (silentEl) silentEl.pause(); } catch (x) {}
+      try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (x) {}
+      setTimeout(function () { md.getUserMedia({ audio: true }).then(succes, echec); }, 150);
     });
   }
 
