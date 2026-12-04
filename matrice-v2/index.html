@@ -3026,7 +3026,28 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       var v = document.createElement('video'); v.src = clipUrl; v.controls = true; v.setAttribute('playsinline', ''); v.style.cssText = 'width:100%;max-height:240px;margin-top:8px;border-radius:10px;background:#000';
       pClip.appendChild(v);
       var r2 = document.createElement('div'); r2.className = 'row';
-      var a = document.createElement('a'); a.className = 'pbtn'; a.href = clipUrl; a.download = clipFile.name; a.textContent = 'Télécharger (' + (clipFile.size / 1048576).toFixed(1) + ' Mo)'; a.style.textDecoration = 'none'; r2.appendChild(a);
+      var a = document.createElement('a'); a.className = 'pbtn'; a.href = clipUrl; a.download = clipFile.name; a.textContent = 'Télécharger (' + (clipFile.size / 1048576).toFixed(1) + ' Mo)'; a.style.textDecoration = 'none';
+      a.addEventListener('click', function (ev) {
+        if (!(window.claude && window.claude.use)) return;   // page autonome : lien normal
+        ev.preventDefault();
+        var f = clipFile;
+        (async function () {
+          try {
+            var dl = await window.claude.use('downloads');
+            if (!dl) { say("Enregistrement indisponible ici : ouvre la page dans un navigateur."); return; }
+            var r = await dl.save({ filename: f.name, data: f });
+            if (r && r.status === 'saved') say('Clip enregistré (' + f.name + ').');
+          } catch (e) {
+            var code = e && e.code;
+            if (code === 'declined') say('Enregistrement annulé.');
+            else if (code === 'rate_limited') say('Une confirmation est déjà ouverte : patiente un peu, puis réessaie.');
+            else if (code === 'too_large') say('Fichier trop lourd pour cet enregistrement.');
+            else if (code === 'host_unavailable' || code === 'unavailable' || code === 'not_granted' || code === 'capability_disabled' || code === 'capability_removed') say("Enregistrement indisponible ici : ouvre la page dans un navigateur.");
+            else say('Enregistrement impossible (' + (code || 'erreur') + ').');
+          }
+        })();
+      });
+      r2.appendChild(a);
       try {
         if (navigator.canShare && navigator.canShare({ files: [clipFile] })) {
           var sh = document.createElement('button'); sh.className = 'pbtn'; sh.textContent = 'Partager / enregistrer';
