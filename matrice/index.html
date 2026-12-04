@@ -38,12 +38,13 @@
 </div>
 <div id="plugs" hidden>
   <div>Une prise, des cartouches. La cartouche ne touche jamais un fichier : la page le choisit et le décode, puis le lui donne (permission « fichier-audio »). Rien n'est envoyé.</div>
+  <div class="row"><span class="l">Réponse de l'image</span><input id="imgGain" type="range" min="0.1" max="6" step="0.05" value="1"><span class="v" id="imgGainV">1</span></div>
   <div id="pCards"></div>
   <input id="pFile" type="file" accept="audio/*,.mp3">
   <div class="row"><button id="pOff" class="pbtn" hidden>Débrancher</button></div>
   <div id="pSet"></div>
   <div id="pStat"></div><div id="pErr"></div>
-  <div style="margin-top:10px;color:#555;font-size:11px">version 9 · 4 décembre</div>
+  <div style="margin-top:10px;color:#555;font-size:11px">version 10 · 4 décembre</div>
 </div>
 <div id="hz"></div>
 <div id="info"><span id="hint">Pose un doigt : le son démarre et la forme naît sous lui. Centre aigu, bord grave (55 Hz).</span><br><span id="fps"></span> <span id="aud"></span></div>
@@ -163,6 +164,7 @@ export function creer() {
 // le résultat n'est PAS envoyé aux haut-parleurs (pas de larsen), il sert seulement à l'image.
 // Rien n'est enregistré, rien n'est envoyé.
 
+const NIVEAU_MAX = 0.3;            // posé : niveau maximal donné par l'hôte (sert à inverser l'image)
 const ANNEAUX = [0.80, 0.52, 0.26]; // posé : où la cartouche place ses trois formes (fraction de r)
 
 export const FICHE = {
@@ -182,11 +184,11 @@ export const FICHE = {
     { nom: 'Écoute', fonction: 'traduit en image le son du micro, en direct', geste: 'aucun : il écoute' }
   ],
   reglages: [
-    { id: 'sensibilite', nom: 'Sensibilité', min: 0.25, max: 99, defaut: 2, face: 'A' }
+    { id: 'sensibilite', nom: 'Sensibilité', min: -37, max: 37, pas: 0.5, defaut: 2, face: 'A' } // + : les formes suivent le son ; − : elles font l'inverse (grandes dans le calme, petites avec le son) ; 0 : rien
   ],
   retard: 0,
   loi: {
-    ne: ["les formes, leur couleur et leur place viennent du son entendu"],
+    ne: ["les formes, leur couleur et leur place viennent du son entendu ; sensibilité négative = l'image inverse"],
     pose: ['les trois bandes 30–250 / 250–2 500 / 2 500–12 000 Hz', 'les trois anneaux 0,80 / 0,52 / 0,26', "le son entendu : il vient du monde, pas de OP = r", "rien n'est enregistré ni envoyé"]
   }
 };
@@ -197,14 +199,15 @@ export function creer() {
   return {
     preparer(sampleRate, tailleMax, ressources) {},
     traiter(paquet, doigts, reglages) {
-      const g = reglages.sensibilite;
+      const g = Math.abs(reglages.sensibilite);   // le signe n'agit pas sur le son : il décide du sens de l'image (voir dessin)
       for (let i = 0; i < paquet.length; i++) paquet[i] *= g;
     },
-    dessin(analyse, sortie) {
+    dessin(analyse, sortie, reglages) {
+      const inverse = reglages && reglages.sensibilite < 0;
       for (let b = 0; b < 3; b++) {
         sortie[b].anneau = ANNEAUX[b];
         sortie[b].angle = analyse.place[b];
-        sortie[b].niveau = analyse.niveau[b];
+        sortie[b].niveau = inverse ? Math.max(0, NIVEAU_MAX - analyse.niveau[b]) : analyse.niveau[b];
         sortie[b].hz = analyse.pic[b];
       }
       return 3;
@@ -738,7 +741,7 @@ export function creer() {
         row.appendChild(bt);
       } else {
         var s = document.createElement('input'); s.type = 'range';
-        s.min = r.min; s.max = r.max; s.step = r.valeurs ? 1 : (r.max - r.min) / 100; s.value = p.reglages[r.id];
+        s.min = r.min; s.max = r.max; s.step = r.valeurs ? 1 : (r.pas || (r.max - r.min) / 100); s.value = p.reglages[r.id];
         s.addEventListener('input', function () { p.reglages[r.id] = parseFloat(s.value); show(); });
         row.appendChild(s);
       }
@@ -921,7 +924,7 @@ export function creer() {
     }
     plugAct = ana3.niveau[0] + ana3.niveau[1] + ana3.niveau[2] > 0.01;
     if (typeof plug.inst.dessin === 'function') {       // v1.1 : la cartouche dit où poser ses formes
-      try { plug.inst.dessin(ana3, sortie); } catch (er) { plug.inst.dessin = null; }
+      try { plug.inst.dessin(ana3, sortie, plug.reglages); } catch (er) { plug.inst.dessin = null; }
     }
     for (b = 0; b < 3; b++) {
       rec = plugRecs[b];
@@ -988,10 +991,15 @@ export function creer() {
   }
   bVib.addEventListener('click', function () { basculerSortie(CARTS[2]); });
 
+  // CALIBRAGE DE L'IMAGE (hôte) : la réponse des formes à la force du son, pour toutes les formes. Ne touche jamais au son.
+  var imgG = document.getElementById('imgGain'), imgV = document.getElementById('imgGainV');
+  imgG.addEventListener('input', function () { imgGain = parseFloat(imgG.value); imgV.textContent = Math.round(imgGain * 100) / 100; dirty = true; });
+
   // =====================================================================
   // BOUCLE : rien ne bouge sans son. Pas de son mesuré -> pas d'image qui change.
   // =====================================================================
   var hzEl = document.getElementById('hz'), fpsEl = document.getElementById('fps'), audEl = document.getElementById('aud'), lastAud = '';
+  var imgGain = 1;
   var last = 0, fpsT0 = 0, fpsN = 0, lastHz = '', slow = 0;
 
   function frame(now) {
@@ -1009,6 +1017,7 @@ export function creer() {
       rec = shapes[i];
       raw = rec.dead ? 0 : (rec.band !== undefined ? rec.musicRaw : rmsOf(rec.ana)); // le son réellement sorti de ce doigt (ou de cette bande de musique)
       if (raw < 0.008) raw = 0;
+      raw *= imgGain;                                // calibrage de l'image (curseur Plugs)
       rec.level += (raw * (rec.band !== undefined ? 1 : gate) - rec.level) * Math.min(1, dt * 20);
       if (rec.level < 0.01 && rec.released) {       // silence : la forme disparaît, elle ne bouge plus
         disposeShape(rec); shapes.splice(i, 1); dirty = true; continue;
