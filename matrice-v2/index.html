@@ -278,6 +278,78 @@ export function creer() {
   };
 }
 </script>
+<script type="text/plain" id="cart-reprise">
+// Cartouche « Reprise » : un effet. Le son du micro entre dans le paquet, la cartouche le rend sur place.
+// À chaque appui sur ↺ : elle reprend les dernières secondes entendues et les rejoue en boucle, depuis leur début.
+// C'est le « retour au début » du lecteur, gardé et voulu : la coupure est sèche, et c'est le son qui en sort.
+// Type « effet » : le son sort par la chaîne de la Matrice. Écouteurs obligatoires (sinon larsen).
+
+const MEMOIRE = 2;        // posé : deux secondes de son gardées, au plus
+
+export const FICHE = {
+  format: 'paley-plugin/1.1',
+  id: 'paley.reprise',
+  nom: 'Reprise',
+  version: '1.0.0',
+  auteur: 'Paley',
+  type: 'effet',
+  permissions: ['micro'],
+  objet: {
+    forme: 'la reprise : ce qu’on vient d’entendre, rejoué depuis son début',
+    naissance: 'le son du micro est gardé en mémoire ; chaque appui reprend les dernières secondes',
+    dessin: false
+  },
+  faces: [
+    { nom: 'Reprise', fonction: 'rejoue les dernières secondes du son, depuis leur début, à chaque appui', geste: 'appui sur ↺ (face B)' }
+  ],
+  reglages: [
+    { id: 'taille', nom: 'Longueur', min: 0.05, max: 1, pas: 0.01, defaut: 0.25, face: 'A' },
+    { id: 'melange', nom: 'Mélange', min: 0, max: 1, pas: 0.01, defaut: 1, face: 'A' },
+    { id: 'reprise', nom: 'Reprise', min: 0, max: 1e9, defaut: 0, face: 'B' }
+  ],
+  retard: 0,
+  loi: {
+    ne: ['la reprise ne contient que du son entendu'],
+    pose: ['la mémoire de 2 s', 'la longueur 0,05 à 1 s, défaut 0,25 s', 'mélange : 0 = son seul, 1 = reprise seule', 'la coupure sèche à chaque appui, gardée comme son', 'sans appui : le son passe tel quel']
+  }
+};
+export const ID = FICHE.id;
+export const VERSION = FICHE.version;
+
+export function creer() {
+  const S = { sr: 48000, n: 0, w: 0, anneau: null, boucle: null, nb: 0, lb: 0, reprise: 0, actif: false };
+  return {
+    preparer(sampleRate, tailleMax, ressources) {
+      S.sr = sampleRate;
+      S.n = Math.max(2, Math.round(MEMOIRE * sampleRate));
+      S.anneau = new Float32Array(S.n); S.w = 0;
+      S.boucle = new Float32Array(S.n); S.nb = 0; S.lb = 0;
+      S.reprise = 0; S.actif = false;
+    },
+    traiter(paquet, doigts, reglages) {
+      const n = paquet.length;
+      if (!S.anneau) { for (let i = 0; i < n; i++) paquet[i] = 0; return; }
+      if (reglages.reprise !== S.reprise) {          // un appui : on copie les dernières secondes, et l'on repart de leur début
+        S.reprise = reglages.reprise;
+        const L = Math.min(S.n, Math.max(1, Math.round(reglages.taille * S.sr)));
+        for (let k = 0; k < L; k++) S.boucle[k] = S.anneau[(S.w - L + k + S.n) % S.n];
+        S.nb = L; S.lb = 0; S.actif = true;
+      }
+      const m = reglages.melange;
+      for (let i = 0; i < n; i++) {
+        const x = paquet[i];
+        S.anneau[S.w] = x; S.w = (S.w + 1) % S.n;   // la mémoire garde toujours le son entendu
+        if (S.actif) {
+          const y = S.boucle[S.lb];
+          S.lb = (S.lb + 1) % S.nb;
+          paquet[i] = (1 - m) * x + m * y;
+        }
+      }
+    }
+  };
+}
+
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 /* mp4-muxer 5.2.2 — MIT, (c) Vanilagy — https://github.com/Vanilagy/mp4-muxer */
@@ -2573,7 +2645,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     { lo: 2500, hi: 12000, gain: 0.75 }
   ];
   var PAQUET = 128;                   // taille du paquet du format
-  var PLUG_TXT = [document.getElementById('cart-lecteur').textContent, document.getElementById('cart-micro').textContent, document.getElementById('cart-vibration').textContent];
+  var PLUG_TXT = [document.getElementById('cart-lecteur').textContent, document.getElementById('cart-micro').textContent, document.getElementById('cart-vibration').textContent, document.getElementById('cart-reprise').textContent];
   var outPlug = null, plug = null, plugAct = false, plugProc = null, plugAna = null, plugOut = null, plugBins = null, plugIn0 = null, micStream = null, micSrc = null;
   var plugRecs = [], bassAvg = 0, lastBeat = 0, scratch = new Float32Array(PAQUET), fingers = [];
   var pCards = document.getElementById('pCards'), pSet = document.getElementById('pSet'), pStat = document.getElementById('pStat'),
@@ -2637,7 +2709,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         if (f.permissions && f.permissions.indexOf('fichier-audio') >= 0) {
           var lab = document.createElement('label'); lab.className = 'pbtn'; lab.setAttribute('for', 'pFile'); lab.textContent = 'Brancher (choisir un fichier)'; row.appendChild(lab);
         } else {
-          var bt = document.createElement('button'); bt.className = 'pbtn'; bt.textContent = 'Brancher (autoriser le micro)'; bt.addEventListener('click', brancherMicro); row.appendChild(bt);
+          var bt = document.createElement('button'); bt.className = 'pbtn'; bt.textContent = 'Brancher (autoriser le micro)'; bt.addEventListener('click', function () { brancherMicro(c); }); row.appendChild(bt);
         }
         card.appendChild(row);
       }
@@ -2681,7 +2753,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
   function onProc(e) {
     var out = e.outputBuffer.getChannelData(0), n = out.length, off, j, k, nf = 0, id, v, f, inp = null;
     if (!plug || plug.broken) { for (j = 0; j < n; j++) out[j] = 0; return; }
-    if (plug.cart.FICHE.type === 'entree') inp = e.inputBuffer.getChannelData(0);
+    if (plug.cart.FICHE.type === 'entree' || plug.cart.FICHE.type === 'effet') inp = e.inputBuffer.getChannelData(0);   // le son du micro entre dans le paquet (entrée ou effet)
     for (id in voices) {
       if (voices.hasOwnProperty(id) && nf < fingers.length) {
         v = voices[id]; if (v.released) continue;
@@ -2758,7 +2830,8 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 
   // Le micro : une page ne peut pas s'autoriser elle-même (aucun navigateur ne le permet). Ce qu'elle peut : demander
   // tout de suite, au geste du joueur, et guider d'un mot si la réponse a été « refuser » une fois.
-  function brancherMicro() {
+  function brancherMicro(cart) {
+    var cartM = (cart && cart.FICHE) ? cart : CARTS[1];
     var md = navigator.mediaDevices;
     if (!md || !md.getUserMedia) { say("Ce navigateur ne donne pas le micro à une page (il faut une page en https).", true); return; }
     say('Demande du micro… (réponds « Autoriser » dans la fenêtre du navigateur)');
@@ -2779,7 +2852,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         ' · session ' + as + ' · son ' + (ctx ? ctx.state : 'pas ouvert') + ' · flux ' + (micStream ? 'oui' : 'non');
       pErr.appendChild(dg);
       var rt = document.createElement('button'); rt.className = 'pbtn'; rt.style.marginTop = '8px'; rt.textContent = 'Réessayer';
-      rt.addEventListener('click', function () { rt.parentNode && rt.parentNode.removeChild(rt); brancherMicro(); });
+      rt.addEventListener('click', function () { rt.parentNode && rt.parentNode.removeChild(rt); brancherMicro(cartM); });
       pErr.appendChild(rt);
     };
     var succes = function (stream) { try { succes2(stream); } catch (e) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (x) {} micStream = null; echec(e); } };
@@ -2791,7 +2864,9 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       if (plug) { var keep = micStream; micStream = null; debrancher(); micStream = keep; }
       micSrc = ctx.createMediaStreamSource(stream);
       if (ctx.state === 'suspended' && ctx.resume) { try { ctx.resume(); } catch (x) {} }
-      if (demarrer(CARTS[1], { micro: { flux: true } }, micSrc, 'micro', 0)) say("Micro branché : la musique du moment dessine les formes. Rien n'est enregistré, rien n'est envoyé, rien ne sort des haut-parleurs.");
+      if (cartM.FICHE.type === 'effet') {
+        if (demarrer(cartM, { micro: { flux: true } }, micSrc, cartM.FICHE.nom, 0)) say("Reprise branchée : ce que tu dis ressort par le téléphone. Écouteurs obligatoires (sinon larsen). Appuie sur ↺ : la reprise rejoue les dernières secondes depuis leur début.");
+      } else if (demarrer(CARTS[1], { micro: { flux: true } }, micSrc, 'micro', 0)) say("Micro branché : la musique du moment dessine les formes. Rien n'est enregistré, rien n'est envoyé, rien ne sort des haut-parleurs.");
     };
     // Le micro d'abord, avant d'ouvrir le son de la page : Safari refuse (InvalidStateError) une capture demandée par-dessus une session de lecture déjà active.
     md.getUserMedia({ audio: true }).then(succes, function (e) {
@@ -2962,20 +3037,40 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       pClip.appendChild(r2);
     }
   }
+  // ---- Qualité HD : le petit côté de l'image fait 1 080 px (posé) ; le débit suit le nombre de pixels (posé : 0,15 bit par pixel et par image).
+  function clipTaille() {
+    var s = 1080 / Math.min(W, H), w = 2 * Math.round(W * s / 2), h = 2 * Math.round(H * s / 2);
+    return { w: w, h: h, pr: s };
+  }
+  function clipDebit(w, h, fps) { return Math.min(20000000, Math.max(8000000, Math.round(w * h * fps * 0.15))); }
+  // Enregistrement direct : le canevas prend la taille HD pendant l'enregistrement, et le repli « léger » ne joue pas.
+  var clipSave = null;
+  function clipPrepare() {
+    var sz = clipTaille();
+    clipSave = { pr: pr, lowQ: lowQ };
+    lowQ = false; pr = Math.max(pr, sz.pr);
+    renderer.setPixelRatio(pr); sizeAll();
+  }
+  function clipRestaure() {
+    if (!clipSave) return;
+    pr = clipSave.pr; lowQ = clipSave.lowQ; clipSave = null;
+    renderer.setPixelRatio(pr); sizeAll();
+  }
   function clipStart() {
     if (!plug || !renderer || clipRec || plug.cart.FICHE.type !== 'source') return;
     var cv = renderer.domElement, mime = clipMime(), mr, vs, ms;
     if (!cv.captureStream || !window.MediaRecorder || !ctx.createMediaStreamDestination) { say("Ce navigateur ne sait pas enregistrer un clip (pas de MediaRecorder).", true); return; }
+    clipPrepare();
     try {
       clipDest = ctx.createMediaStreamDestination(); comp.connect(clipDest);     // le son réellement sorti, prise à côté
       vs = cv.captureStream(30);
       ms = new MediaStream(vs.getVideoTracks().concat(clipDest.stream.getAudioTracks()));
-      mr = new MediaRecorder(ms, mime ? { mimeType: mime, videoBitsPerSecond: 5000000, audioBitsPerSecond: 160000 } : undefined);
-    } catch (e) { try { if (clipDest) comp.disconnect(clipDest); } catch (x) {} clipDest = null; say('Enregistrement impossible : ' + e.message, true); return; }
+      mr = new MediaRecorder(ms, mime ? { mimeType: mime, videoBitsPerSecond: clipDebit(Math.round(W * pr), Math.round(H * pr), 30), audioBitsPerSecond: 192000 } : undefined);
+    } catch (e) { clipRestaure(); try { if (clipDest) comp.disconnect(clipDest); } catch (x) {} clipDest = null; say('Enregistrement impossible : ' + e.message, true); return; }
     var chunks = [], save = { mode: plug.reglages.mode, lecture: plug.reglages.lecture };
     mr.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
     mr.onstop = function () {
-      try { comp.disconnect(clipDest); } catch (x) {} clipDest = null;
+      try { comp.disconnect(clipDest); } catch (x) {} clipDest = null; clipRestaure();
       if (plug) { plug.reglages.mode = save.mode; plug.reglages.lecture = save.lecture; }
       var type = (mr.mimeType || mime || 'video/webm').split(';')[0], ext = type.indexOf('mp4') >= 0 ? 'mp4' : 'webm';
       if (clipUrl) { try { URL.revokeObjectURL(clipUrl); } catch (x) {} }
@@ -3040,13 +3135,13 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       say("Le rendu interne n'est pas disponible sur ce navigateur (il lui manque WebCodecs). Utilise « Enregistrer en direct ».", true); return;
     }
     var fps = 30, sr = ctx.sampleRate, dur = plug.dur, total = Math.ceil(dur * sr), nF = Math.ceil(dur * fps), i, c, cv = renderer.domElement;
-    var w = 2 * Math.floor(Math.min(720, W * 2) / 2), h = 2 * Math.floor(w * H / W / 2);
+    var sz = clipTaille(), w = sz.w, h = sz.h;
     // codecs : H.264 d'abord, sinon VP9 ; AAC d'abord, sinon Opus
     var vc = null, ac = null, cands, sup;
-    cands = [['avc', 'avc1.640028'], ['avc', 'avc1.4d0028'], ['avc', 'avc1.42001f'], ['vp9', 'vp09.00.10.08']];
-    for (i = 0; i < cands.length && !vc; i++) { try { sup = await VideoEncoder.isConfigSupported({ codec: cands[i][1], width: w, height: h, bitrate: 4000000, framerate: fps }); if (sup && sup.supported) vc = cands[i]; } catch (e) {} }
+    cands = [['avc', 'avc1.640033'], ['avc', 'avc1.640032'], ['avc', 'avc1.640028'], ['avc', 'avc1.4d0028'], ['avc', 'avc1.42001f'], ['vp9', 'vp09.00.10.08']];
+    for (i = 0; i < cands.length && !vc; i++) { try { sup = await VideoEncoder.isConfigSupported({ codec: cands[i][1], width: w, height: h, bitrate: clipDebit(w, h, fps), framerate: fps }); if (sup && sup.supported) vc = cands[i]; } catch (e) {} }
     cands = [['aac', 'mp4a.40.2'], ['opus', 'opus']];
-    for (i = 0; i < cands.length && !ac; i++) { try { sup = await AudioEncoder.isConfigSupported({ codec: cands[i][1], sampleRate: sr, numberOfChannels: 1, bitrate: 128000 }); if (sup && sup.supported) ac = cands[i]; } catch (e) {} }
+    for (i = 0; i < cands.length && !ac; i++) { try { sup = await AudioEncoder.isConfigSupported({ codec: cands[i][1], sampleRate: sr, numberOfChannels: 1, bitrate: 192000 }); if (sup && sup.supported) ac = cands[i]; } catch (e) {} }
     if (!vc || !ac) { say("Le rendu interne n'est pas possible ici (" + (!vc ? 'pas de codeur vidéo' : 'pas de codeur audio') + "). Utilise « Enregistrer en direct ».", true); return; }
 
     // 1. le son, hors temps réel, par la même cartouche
@@ -3063,9 +3158,9 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     try {
       var muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: vc[0], width: w, height: h }, audio: { codec: ac[0], numberOfChannels: 1, sampleRate: sr }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
       ve = new VideoEncoder({ output: function (ch, m) { muxer.addVideoChunk(ch, m); }, error: function (e) { errE = e; } });
-      ve.configure({ codec: vc[1], width: w, height: h, bitrate: 4000000, framerate: fps });
+      ve.configure({ codec: vc[1], width: w, height: h, bitrate: clipDebit(w, h, fps), framerate: fps });
       ae = new AudioEncoder({ output: function (ch, m) { muxer.addAudioChunk(ch, m); }, error: function (e) { errE = e; } });
-      ae.configure({ codec: ac[1], sampleRate: sr, numberOfChannels: 1, bitrate: 128000 });
+      ae.configure({ codec: ac[1], sampleRate: sr, numberOfChannels: 1, bitrate: 192000 });
       var CH = 4096, n, ad;
       for (i = 0; i < total; i += CH) {
         n = Math.min(CH, total - i);
@@ -3210,7 +3305,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     if (!txt && lastF && shapes.length && !plugRecs.length) txt = Math.round(lastF) + ' Hz';
     if (plugRecs.length && plugAct) { var gt = '♪ '; for (var q = 0; q < plugRecs.length; q++) gt += (q ? ' · ' : '') + Math.round(plugRecs[q].fpk) + ' Hz'; txt = txt ? txt + '   ' + gt : gt; }
     if (lpOn && lastCut && txt) txt += '  ·  filtre ' + Math.round(lastCut) + ' Hz';
-    if (ENG && ENG.bpm) txt += (txt ? '   ' : '') + ENG.bpm + ' bpm';
+    if (ENG && ENG.bpm && ENG.A > 0.05) txt += (txt ? '   ' : '') + ENG.bpm + ' bpm';
     if (txt !== lastHz) { hzEl.textContent = txt; lastHz = txt; }
 
     if (renderer && (active || dirty)) {
@@ -3222,7 +3317,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
           var fps = fpsN * 1000 / (now - fpsT0);
           fpsEl.textContent = Math.round(fps) + ' images/s · ' + shapes.length + ' forme(s)' + (lowQ ? ' · mode léger' : '') + ' ·';
           slow = fps < 40 ? slow + 1 : 0;
-          if (slow >= 2 && !lowQ) { // repli après deux secondes lentes : moins de pixels, halos plus petits
+          if (slow >= 2 && !lowQ && !clipRec) { // repli après deux secondes lentes : moins de pixels, halos plus petits
             lowQ = true; pr = 1; renderer.setPixelRatio(1); renderer.setSize(W, H); dirty = true;
           }
           fpsT0 = now; fpsN = 0;
