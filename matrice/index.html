@@ -784,11 +784,18 @@ export function creer() {
       else if (nom === 'NotReadableError' || nom === 'AbortError') msg = "Le micro est pris par une autre application ou un autre onglet (" + nom + "). Ferme-les, puis touche Réessayer.";
       else msg = "Micro impossible (" + nom + (e && e.message ? ' : ' + e.message : '') + "). Touche Réessayer ; si ça revient, recharge la page avant de brancher le micro.";
       say(msg, true);
+      var dg = document.createElement('div'); dg.style.cssText = 'margin-top:6px;color:#888;font-size:11px;word-break:break-all';
+      var as = ''; try { as = navigator.audioSession ? navigator.audioSession.type : 'absent'; } catch (x) { as = '?'; }
+      dg.textContent = 'diagnostic : ' + nom + ' · « ' + (e && e.message ? e.message : '') + ' » · adresse ' + location.host + ' · cadre ' + (cadre ? 'oui' : 'non') + ' · politique micro ' + pol +
+        ' · visible ' + document.visibilityState + ' · focus ' + (document.hasFocus ? document.hasFocus() : '?') + ' · appli installée ' + ((navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)) ? 'oui' : 'non') +
+        ' · session ' + as + ' · son ' + (ctx ? ctx.state : 'pas ouvert') + ' · flux ' + (micStream ? 'oui' : 'non');
+      pErr.appendChild(dg);
       var rt = document.createElement('button'); rt.className = 'pbtn'; rt.style.marginTop = '8px'; rt.textContent = 'Réessayer';
       rt.addEventListener('click', function () { rt.parentNode && rt.parentNode.removeChild(rt); brancherMicro(); });
       pErr.appendChild(rt);
     };
-    var succes = function (stream) {
+    var succes = function (stream) { try { succes2(stream); } catch (e) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (x) {} micStream = null; echec(e); } };
+    var succes2 = function (stream) {
       micStream = stream;
       try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (x) {}  // iOS : lecture + enregistrement le temps du micro
       if (!ensure()) { say("Pas d'audio disponible ici.", true); return; }
