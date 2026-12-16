@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>graine3d · la Matrice</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#04060b;--bg2:#0b101a;--ink:#e9eff8;--mut:#9aa6bb;--or:#ebc77a;--cy:#65d6e8;--ln:#ffffff1a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:clamp(28px,6vw,72px) max(5vw,16px)}
+h1{font:600 clamp(38px,6vw,60px)/1.05 "Cormorant Garamond",Georgia,serif;color:var(--or);margin:0 0 16px;text-wrap:balance}
+h2{font:600 24px/1.2 "Cormorant Garamond",Georgia,serif;color:var(--or);margin:0 0 6px}
+p{margin:0 0 14px;max-width:62ch}
+.mut{color:var(--mut)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin-top:28px}
+.card{display:block;background:var(--bg2);border:1px solid var(--ln);border-radius:12px;padding:18px 20px;color:var(--ink);text-decoration:none;min-height:44px}
+.card:hover{border-color:#ebc77a88}
+.card:focus-visible{outline:2px solid var(--or);outline-offset:3px}
+.tag{display:inline-block;border:1px solid #65d6e888;color:var(--cy);border-radius:99px;padding:2px 11px;font-size:12.5px;margin-top:8px}
+footer{margin-top:40px;font-size:13px;color:var(--mut)}
+</style>
+</head>
+<body>
+<main>
+  <h1>La Matrice</h1>
+  <p>Deux pages web, chacune dans un seul fichier, avec un lecteur de fichier audio et un micro.</p>
+  <p class="mut">Ces pages n'ont pas été essayées dans un navigateur depuis ce rangement.</p>
+  <div class="cards">
+    <a class="card" href="matrice-v2/index.html">
+      <h2>Matrice 2.0 · moteur ultime</h2>
+      <span class="mut">Déduit : la plus récente. Seule à avoir la vue « son seul », ajoutée au dernier commit.</span><br>
+      <span class="tag">lu : existe</span>
+    </a>
+    <a class="card" href="matrice/index.html">
+      <h2>Matrice origine</h2>
+      <span class="mut">Déduit : la première page.</span><br>
+      <span class="tag">lu : existe</span>
+    </a>
+  </div>
+  <footer>lu = vu dans les fichiers · déduit = conclu de ce qui est lu · posé = décidé par le propriétaire · vérifié = essayé pour de vrai.</footer>
+</main>
+</body>
+</html>
